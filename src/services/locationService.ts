@@ -24,6 +24,8 @@ export interface LocationSuggestion {
   type: string;
 }
 
+import { getBillboardLocationSuggestions, searchBillboardLocations } from './billboardLocations';
+
 // Common billboard locations in the region
 export const COMMON_LOCATIONS: LocationSuggestion[] = [
   {
@@ -60,7 +62,9 @@ export const COMMON_LOCATIONS: LocationSuggestion[] = [
     address: "صلالة، عُمان",
     coordinates: { lat: 17.0151, lng: 54.0924 },
     type: "urban"
-  }
+  },
+  // Add your specific billboard locations
+  ...getBillboardLocationSuggestions()
 ];
 
 export const isCoordinates = (input: string): boolean => {
@@ -343,6 +347,18 @@ export const getLocationSuggestions = async (query: string): Promise<LocationSug
   if (query.length < 3) return [];
 
   try {
+    // First, search in your specific billboard locations
+    const billboardResults = searchBillboardLocations(query);
+    const billboardSuggestions = billboardResults.map(location => ({
+      address: `${location.locationName} - ${location.addressLandmark}`,
+      coordinates: {
+        lat: location.latitude || 23.5880,
+        lng: location.longitude || 58.3829
+      },
+      type: location.boardType.toLowerCase()
+    }));
+
+    // Then search OpenStreetMap for additional results
     const response = await fetch(
       `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=5&addressdetails=1`,
       {
@@ -352,10 +368,10 @@ export const getLocationSuggestions = async (query: string): Promise<LocationSug
       }
     );
 
-    if (!response.ok) return [];
+    if (!response.ok) return billboardSuggestions;
 
     const data = await response.json();
-    return data.map((item: any) => ({
+    const osmSuggestions = data.map((item: any) => ({
       address: item.display_name,
       coordinates: {
         lat: parseFloat(item.lat),
@@ -363,6 +379,9 @@ export const getLocationSuggestions = async (query: string): Promise<LocationSug
       },
       type: item.type || 'unknown'
     }));
+
+    // Combine and prioritize billboard locations
+    return [...billboardSuggestions, ...osmSuggestions];
   } catch (error) {
     console.warn('Location suggestions failed:', error);
     return [];
